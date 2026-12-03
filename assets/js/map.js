@@ -3,7 +3,7 @@ let markersLayer = null;
 let userMarker = null;
 const markerById = new Map();
 
-export function initMap(containerId, onSelectPlace) {
+export function initMap(containerId, onSelectPlace, { onZoomIn } = {}) {
   const container = document.getElementById(containerId);
   if (!container) return;
 
@@ -22,6 +22,15 @@ export function initMap(containerId, onSelectPlace) {
 
   markersLayer = window.L.layerGroup().addTo(map);
   map._onSelectPlace = onSelectPlace;
+
+  let prevZoom = map.getZoom();
+  map.on('zoomend', () => {
+    const nextZoom = map.getZoom();
+    if (nextZoom > prevZoom) {
+      onZoomIn?.(nextZoom);
+    }
+    prevZoom = nextZoom;
+  });
 }
 
 export function renderMapPlaces(places, activePlaceId) {

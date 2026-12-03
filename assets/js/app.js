@@ -1,6 +1,7 @@
 import { api, isDemoMode } from './api.js';
 import { highlightPin, initMap, invalidateMapSize, renderMapPlaces, setUserLocationMarker } from './map.js';
-import { extractCategories, getFilteredPlaces, state } from './state.js';
+import { initBrandMascot, initCompanion, initEyeTracking, initOnboarding, reactBrandMascot, setMascotCategory, triggerCompanionMood } from './mascot.js';
+import { extractCategories, getFilteredPlaces, state, togglePlaceLike } from './state.js';
 import {
   closeDrawer,
   openDrawer,
@@ -39,6 +40,20 @@ function refreshView() {
   renderPlacesList(filtered, {
     onSelectPlace: handleSelectPlace,
     onHoverPlace: (id) => highlightPin(id, false),
+    onToggleLike: (id) => {
+      const liked = togglePlaceLike(id);
+      reactBrandMascot(liked ? 'love' : 'wink', 1200);
+      triggerCompanionMood(liked ? 'love' : 'wave', liked ? 'Saved spot' : 'Removed');
+      return liked;
+    },
+    onResetFilters: () => {
+      state.selectedCategory = null;
+      state.searchQuery = '';
+      const searchInput = document.getElementById('searchInput');
+      if (searchInput) searchInput.value = '';
+      renderCategoryChips(handleSelectCategory);
+      loadPlaces();
+    },
   });
   renderMapPlaces(filtered, state.activePlaceId);
 }
@@ -46,6 +61,8 @@ function refreshView() {
 async function handleSelectCategory(categoryId) {
   state.selectedCategory = categoryId;
   state.activePlaceId = null;
+  const cat = state.categories.find((c) => Number(c.id) === Number(categoryId));
+  setMascotCategory(cat ? cat.name : '');
   renderCategoryChips(handleSelectCategory);
   await loadPlaces();
 }
@@ -54,9 +71,11 @@ async function handleSelectPlace(placeId) {
   state.activePlaceId = placeId;
   highlightPin(placeId, true);
   refreshView();
+  reactBrandMascot('love', 1400);
 
   try {
     const [place, comments] = await Promise.all([api.getPlace(placeId), api.listComments(placeId)]);
+    triggerCompanionMood('love', place.name);
     openDrawer(place, comments, {
       onSubmitReview: handleSubmitReview,
       onOpenAuth: openAuthModal,
@@ -68,7 +87,8 @@ async function handleSelectPlace(placeId) {
 
 async function handleSubmitReview(placeId, text, rating) {
   await api.addComment(placeId, text, rating);
-  showToast('Review added');
+  showToast('Review added', { success: true });
+  triggerCompanionMood('celebrate', 'Nice pick');
   await loadPlaces();
   await handleSelectPlace(placeId);
 }
@@ -172,6 +192,7 @@ function bindEvents() {
     state.selectedCategory = null;
     state.searchQuery = '';
     state.activePlaceId = null;
+    setMascotCategory('');
     const searchInput = document.getElementById('searchInput');
     if (searchInput) searchInput.value = '';
     closeDrawer();
@@ -235,10 +256,10 @@ function bindEvents() {
       if (authTab === 'register') {
         await api.register(name, email, password);
         await api.login(email, password);
-        showToast('Account created and logged in');
+        showToast('Account created and logged in', { success: true });
       } else {
         await api.login(email, password);
-        showToast('Logged in');
+        showToast('Logged in', { success: true });
       }
 
       const me = await api.me();
@@ -261,11 +282,24 @@ function bindEvents() {
       }
     }
   });
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest('a, .btn-link, .text-action-btn, .chip, .sort-pill, .view-btn');
+    if (link && !link.closest('#brandReset')) {
+      reactBrandMascot('wink', 900);
+    }
+  });
 }
 
 async function bootstrap() {
   try {
-    initMap('mapContainer', handleSelectPlace);
+    initBrandMascot();
+    initEyeTracking();
+    initMap('mapContainer', handleSelectPlace, {
+      onZoomIn: () => {
+        reactBrandMascot('wide', 1100);
+        triggerCompanionMood('wide', 'Closer look');
+      },
+    });
     bindEvents();
 
     const me = await api.me();
@@ -273,6 +307,10 @@ async function bootstrap() {
     renderAuthSection({ onOpenAuth: openAuthModal, onLogout: handleLogout });
 
     await loadPlaces({ initial: true });
+    const tour = initOnboarding();
+    initCompanion({
+      onOpenTour: () => tour?.openTour(0),
+    });
   } catch (err) {
     console.error('EMCHY bootstrap error:', err);
     const countEl = document.getElementById('resultsCount');

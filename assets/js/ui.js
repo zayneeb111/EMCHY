@@ -1,6 +1,8 @@
+import { getCategoryQuip, getMascotSvg } from './mascot.js';
 import { distanceKm, state } from './state.js';
 
 const STAR_SVG = `<svg class="star-icon" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>`;
+const HEART_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" /></svg>`;
 const ARROW_UP_RIGHT_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7" /><path d="M7 7h10v10" /></svg>`;
 
 function escapeHtml(value) {
@@ -12,10 +14,12 @@ function escapeHtml(value) {
     .replaceAll("'", '&#39;');
 }
 
-export function showToast(message) {
+const CHECK_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>`;
+
+export function showToast(message, { success = false } = {}) {
   const toast = document.getElementById('toast');
   if (!toast) return;
-  toast.textContent = message;
+  toast.innerHTML = success ? `${CHECK_SVG}<span>${escapeHtml(message)}</span>` : escapeHtml(message);
   toast.classList.add('is-open');
   toast.setAttribute('aria-hidden', 'false');
   clearTimeout(showToast._timer);
@@ -72,7 +76,7 @@ export function renderCategoryChips(onSelectCategory) {
 
 let lastRenderedKeys = '';
 
-export function renderPlacesList(places, { onSelectPlace, onHoverPlace }) {
+export function renderPlacesList(places, { onSelectPlace, onHoverPlace, onResetFilters, onToggleLike }) {
   const list = document.getElementById('placesList');
   const countEl = document.getElementById('resultsCount');
   if (!list || !countEl) return;
@@ -83,10 +87,13 @@ export function renderPlacesList(places, { onSelectPlace, onHoverPlace }) {
     lastRenderedKeys = '';
     list.innerHTML = `
       <div class="empty-state">
+        ${getMascotSvg('point', 'empty-state-mascot')}
         <strong>No matching places</strong>
         <p>Try clearing your search or switching categories</p>
+        <button type="button" class="btn btn-ghost" id="resetFiltersBtn">Reset filters</button>
       </div>
     `;
+    document.getElementById('resetFiltersBtn')?.addEventListener('click', () => onResetFilters?.());
     return;
   }
 
@@ -108,11 +115,15 @@ export function renderPlacesList(places, { onSelectPlace, onHoverPlace }) {
             ? `<span>${escapeHtml(p.address)}</span>`
             : '';
 
+      const isLiked = state.likedIds.has(Number(p.id));
       return `
         <article class="place-card ${enterClass} ${isHighlighted ? 'highlighted' : ''}" style="--stagger:${staggerDelay}" data-id="${p.id}" tabindex="0">
           <div class="place-card-top">
             <h3 class="place-title">${escapeHtml(p.name)}</h3>
-            <span class="rating-pill">${STAR_SVG} ${rating}</span>
+            <div class="place-card-actions">
+              <span class="rating-pill">${STAR_SVG} ${rating}</span>
+              <button type="button" class="like-btn ${isLiked ? 'is-liked' : ''}" data-like-id="${p.id}" aria-label="${isLiked ? 'Unlike' : 'Like'} ${escapeHtml(p.name)}" aria-pressed="${isLiked}">${HEART_SVG}</button>
+            </div>
           </div>
           <div class="category-badge">${escapeHtml(p.category)} · <span class="meta-mono">${count}</span> ${count === 1 ? 'review' : 'reviews'}</div>
           ${p.description ? `<p class="place-desc">${escapeHtml(p.description)}</p>` : ''}
@@ -124,9 +135,25 @@ export function renderPlacesList(places, { onSelectPlace, onHoverPlace }) {
 
   list.querySelectorAll('.place-card').forEach((card) => {
     const id = Number(card.dataset.id);
-    card.addEventListener('click', () => onSelectPlace(id));
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('.like-btn')) return;
+      onSelectPlace(id);
+    });
     card.addEventListener('mouseenter', () => onHoverPlace(id));
     card.addEventListener('mouseleave', () => onHoverPlace(state.activePlaceId));
+  });
+
+  list.querySelectorAll('.like-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = Number(btn.dataset.likeId);
+      const liked = onToggleLike?.(id);
+      btn.classList.toggle('is-liked', Boolean(liked));
+      btn.setAttribute('aria-pressed', String(Boolean(liked)));
+      btn.classList.remove('is-popped');
+      void btn.offsetWidth;
+      btn.classList.add('is-popped');
+    });
   });
 }
 
@@ -205,6 +232,11 @@ export function openDrawer(place, comments, { onSubmitReview, onOpenAuth }) {
       <a href="${mapsUrl}" target="_blank" rel="noopener" class="drawer-directions-link">Directions ${ARROW_UP_RIGHT_SVG}</a>
     </div>
 
+    <div class="drawer-mascot-strip">
+      <div id="drawerMascotAvatar" class="drawer-mascot-avatar">${getMascotSvg('peek', 'drawer-mascot-svg')}</div>
+      <span id="drawerMascotQuip" class="drawer-mascot-quip">${escapeHtml(getCategoryQuip(place.category))}</span>
+    </div>
+
     <div>
       <div class="drawer-section-header">
         <h3 class="drawer-section-title">Reviews (<span class="meta-mono">${reviewCount}</span>)</h3>
@@ -239,6 +271,27 @@ export function openDrawer(place, comments, { onSubmitReview, onOpenAuth }) {
       btn.addEventListener('click', () => {
         selectedRating = Number(btn.dataset.rating);
         paintStars(selectedRating);
+        btn.classList.remove('is-popped');
+        void btn.offsetWidth;
+        btn.classList.add('is-popped');
+
+        const avatar = document.getElementById('drawerMascotAvatar');
+        const quip = document.getElementById('drawerMascotQuip');
+        if (avatar) {
+          const mood = selectedRating >= 5 ? 'celebrate' : selectedRating >= 3 ? 'wave' : 'point';
+          avatar.innerHTML = getMascotSvg(mood, 'drawer-mascot-svg');
+          avatar.classList.remove('is-popped');
+          void avatar.offsetWidth;
+          avatar.classList.add('is-popped');
+        }
+        if (quip) {
+          quip.textContent =
+            selectedRating >= 5
+              ? 'A favorite spot'
+              : selectedRating >= 3
+                ? 'Solid neighborhood pick'
+                : 'Honest notes help everyone';
+        }
       });
     });
 

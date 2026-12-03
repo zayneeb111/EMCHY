@@ -9,7 +9,24 @@ export const state = {
   userCoords: null, // { lat, lng }
   activePlaceId: null,
   viewMode: 'split', // 'split' | 'list' | 'map'
+  likedIds: new Set(JSON.parse(localStorage.getItem('emshy_likes_v1') || '[]')),
 };
+
+export function togglePlaceLike(placeId) {
+  const id = Number(placeId);
+  const liked = state.likedIds.has(id);
+  if (liked) {
+    state.likedIds.delete(id);
+  } else {
+    state.likedIds.add(id);
+  }
+  try {
+    localStorage.setItem('emshy_likes_v1', JSON.stringify(Array.from(state.likedIds)));
+  } catch {
+    // ignore storage errors
+  }
+  return !liked;
+}
 
 export function distanceKm(lat1, lng1, lat2, lng2) {
   const toRad = (deg) => (deg * Math.PI) / 180;
